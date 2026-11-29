@@ -1,0 +1,4 @@
+interface:
+  display_name: "ResearchGuard"
+  short_description: "Audit statistical evidence for ML claims"
+  default_prompt: "Use $researchguard to audit these ML claims and trace each verdict to the original experimental evidence."

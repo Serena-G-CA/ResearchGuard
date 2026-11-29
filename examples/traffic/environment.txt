@@ -1,0 +1,2 @@
+The demo CSV generator requires Python 3.10 or later and the standard library.
+The audit engine uses SciPy. No model training or external dataset is required for the demo.

@@ -1,0 +1,5 @@
+{
+  "train": ["synthetic-train-1", "synthetic-train-2"],
+  "validation": ["synthetic-validation-1"],
+  "test": ["synthetic-test-1", "synthetic-test-2"]
+}

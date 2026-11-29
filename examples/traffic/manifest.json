@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "alpha": 0.05,
+  "budget_relative_tolerance": 0.05,
+  "design": {
+    "fixed_before_test": true,
+    "test_used_for_selection": false,
+    "paired_t_assumptions_reviewed": true
+  },
+  "artifacts": {
+    "protocol": {
+      "path": "protocol.md"
+    },
+    "splits": {
+      "path": "splits.json"
+    },
+    "code": {
+      "path": "generate_runs.py"
+    },
+    "environment": {
+      "path": "environment.txt"
+    },
+    "data_manifest": {
+      "path": "data_manifest.json"
+    }
+  },
+  "claims": [
+    {
+      "method": "graph",
+      "baseline": "no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.05,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "paired_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "graph-topology",
+      "kind": "mechanism",
+      "mechanism": {
+        "factor": "graph_edges",
+        "method_config": {
+          "path": "graph.json"
+        },
+        "baseline_config": {
+          "path": "no_graph.json"
+        }
+      },
+      "statement": "In this matched synthetic ablation, graph edges reduce mean MAE by more than 0.05."
+    },
+    {
+      "method": "graph",
+      "baseline": "no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.2,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "paired_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "large-gain",
+      "kind": "performance",
+      "statement": "The graph model reduces mean MAE by more than 0.20."
+    },
+    {
+      "method": "graph",
+      "baseline": "no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.05,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "selected_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "selected-seeds",
+      "kind": "performance",
+      "statement": "The graph model reduces mean MAE by more than 0.05 in the selected-runs export."
+    },
+    {
+      "method": "graph",
+      "baseline": "small_no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.05,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "confounded_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 6.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "unmatched-ablation",
+      "kind": "mechanism",
+      "mechanism": {
+        "factor": "graph_edges",
+        "method_config": {
+          "path": "graph.json"
+        },
+        "baseline_config": {
+          "path": "confounded.json"
+        }
+      },
+      "statement": "The graph edges explain the gain in this comparison."
+    }
+  ]
+}
