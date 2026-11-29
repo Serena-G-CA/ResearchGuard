@@ -3,9 +3,9 @@
 import math
 import unittest
 
-from scipy.stats import ttest_1samp
+from scipy.stats import binomtest, ttest_1samp
 
-from researchguard.statistics import holm_adjust, paired_t
+from researchguard.statistics import holm_adjust, paired_t, paired_win
 
 
 class StatisticsTests(unittest.TestCase):
@@ -31,6 +31,28 @@ class StatisticsTests(unittest.TestCase):
         self.assertAlmostEqual(result["raw_p"], reference.pvalue)
         self.assertAlmostEqual(result["pointwise_ci"][0], interval.low)
         self.assertAlmostEqual(result["pointwise_ci"][1], interval.high)
+
+    def test_simultaneous_intervals_use_full_family_size(self):
+        estimates = [0.8, 0.5, 0.9, 0.2, 0.6, 0.7, 0.5]
+        for result in (paired_t(estimates, 0.0, 0.05, 4), paired_win(6, 7, 0.5, 0.05, 4)):
+            pointwise = result["pointwise_ci"]
+            simultaneous = result["familywise_ci"]
+            self.assertLess(simultaneous[0], pointwise[0])
+            self.assertGreater(simultaneous[1], pointwise[1])
+        reference = ttest_1samp(estimates, 0).confidence_interval(1 - 0.05 / 4)
+        actual = paired_t(estimates, 0.0, 0.05, 4)["familywise_ci"]
+        self.assertAlmostEqual(actual[0], reference.low)
+        self.assertAlmostEqual(actual[1], reference.high)
+
+    def test_exact_win_test_and_intervals_match_scipy(self):
+        for wins in (0, 7, 12):
+            with self.subTest(wins=wins):
+                result = paired_win(wins, 12, 0.6, 0.05, 3)
+                one_sided = binomtest(wins, 12, p=0.6, alternative="greater")
+                interval = binomtest(wins, 12).proportion_ci(1 - 0.05 / 3)
+                self.assertAlmostEqual(result["raw_p"], one_sided.pvalue)
+                self.assertAlmostEqual(result["familywise_ci"][0], interval.low)
+                self.assertAlmostEqual(result["familywise_ci"][1], interval.high)
 
     def test_paired_test_blocks_degenerate_inputs(self):
         for values in ([1.0, 2.0], [1.0, 1.0, 1.0], [0, math.inf, 2]):

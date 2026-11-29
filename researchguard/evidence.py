@@ -5,8 +5,11 @@ import hashlib
 import io
 import json
 import re
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from math import isfinite
 from pathlib import Path
+from typing import NamedTuple
 
 
 ARTIFACT_ROLES = ("protocol", "splits", "code", "environment", "data_manifest")
@@ -97,12 +100,31 @@ def evidence_ref(value, label: str) -> tuple[str, str | None]:
     return path, expected_hash
 
 
-def read_pairs(data: bytes, method: str, baseline: str, direction: str) -> tuple[dict, list]:
+class Pair(NamedTuple):
+    difference: float | None
+    csv_line: int
+    exceeds_margin: bool | None = None
+
+
+def _decimal_score(text: str, approximate: float) -> Fraction:
+    try:
+        value = Decimal(text)
+    except InvalidOperation as error:
+        raise ValueError(f"Expected a decimal score, found {text!r}.") from error
+    if approximate == 0 and not value.is_zero():
+        raise ValueError("Score magnitude is outside the supported numeric range.")
+    return Fraction(value) if approximate != 0 else Fraction(0)
+
+
+def read_pairs(
+    data: bytes, method: str, baseline: str, direction: str, win_margin: float | None = None,
+) -> tuple[dict[str, Pair], list[str]]:
     reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
     fields = reader.fieldnames or []
     if len(fields) != len(set(fields)) or not {"unit", method, baseline}.issubset(fields):
         raise ValueError(f"CSV requires distinct unit, {method!r} and {baseline!r} columns.")
     sign = 1 if direction == "higher" else -1
+    margin = Fraction(str(win_margin)) if win_margin is not None else None
     pairs = {}
     missing = []
     for row in reader:
@@ -114,11 +136,17 @@ def read_pairs(data: bytes, method: str, baseline: str, direction: str) -> tuple
         values = [row[method], row[baseline]]
         if any(not value.strip() for value in values):
             missing.append(unit)
-            pairs[unit] = (None, reader.line_num)
+            pairs[unit] = Pair(None, reader.line_num)
             continue
         method_value, baseline_value = map(float, values)
         difference = sign * (method_value - baseline_value)
         if not all(map(isfinite, (method_value, baseline_value, difference))):
             raise ValueError(f"Non-finite value at CSV line {reader.line_num}.")
-        pairs[unit] = (difference, reader.line_num)
+        win = None
+        if margin is not None:
+            # Evaluate the decimal scores exactly so values on the margin remain non-wins.
+            exact_method = _decimal_score(values[0], method_value)
+            exact_baseline = _decimal_score(values[1], baseline_value)
+            win = sign * (exact_method - exact_baseline) > margin
+        pairs[unit] = Pair(difference, reader.line_num, win)
     return pairs, missing

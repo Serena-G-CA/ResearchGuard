@@ -5,6 +5,6 @@ type: software
 authors:
   - family-names: Guo
     given-names: Yifan
-version: 0.1.0
+version: 0.2.0
 repository-code: https://github.com/Serena-G-CA/ResearchGuard
 license: MIT

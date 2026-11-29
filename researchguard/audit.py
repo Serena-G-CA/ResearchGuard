@@ -17,7 +17,8 @@ from .evidence import (
     read_pairs,
     unique_strings,
 )
-from .statistics import holm_adjust, paired_t
+from .plan import TESTS, build_plan, plan_changes, read_manifest
+from .statistics import holm_adjust, paired_t, paired_win
 
 
 EVIDENCE_ERRORS = (OSError, ValueError, OverflowError, RuntimeError, csv.Error)
@@ -58,15 +59,12 @@ def _check_splits(data: bytes) -> None:
             raise ValueError(f"{left} and {right} share {len(overlap)} sample identifiers.")
 
 
-def _check_design(bundle: dict) -> list[dict]:
-    design = object_only(bundle.get("design", {}), "design")
+def _check_design(design: dict) -> list[dict]:
     checks = (
         ("fixed_before_test", True, "analysis_plan_unverified",
          "Supply a fixed analysis plan recorded before test outcomes were accessed."),
         ("test_used_for_selection", False, "test_selection_risk",
          "Use a fresh test split after freezing model, metric, and reporting choices."),
-        ("paired_t_assumptions_reviewed", True, "assumptions_unverified",
-         "Review independent paired units and the distribution of the differences."),
     )
     return [
         _finding(code, f"Expected a declaration of {expected!r} for {field}.",
@@ -74,6 +72,44 @@ def _check_design(bundle: dict) -> list[dict]:
         for field, expected, code, next_step in checks
         if design.get(field) is not expected
     ]
+
+
+def _check_plan_lock(bundle: dict, evidence: Evidence, plan: dict, required: bool) -> tuple[dict, list]:
+    if "plan_lock" not in bundle:
+        lock = {"status": "unprovided", "required": required}
+        findings = []
+        if required:
+            findings.append(_finding(
+                "plan_lock_missing", "This audit requires a frozen analysis plan.", "#/plan_lock",
+                "Retrieve the analysis lock recorded before test outcomes were accessed.",
+            ))
+        return lock, findings
+
+    try:
+        name, digest = evidence_ref(bundle["plan_lock"], "plan_lock")
+        data, source = evidence.read(name, digest)
+        changed = plan_changes(plan, read_json(data, name))
+    except EVIDENCE_ERRORS as error:
+        return {"status": "invalid", "required": required}, [_finding(
+            "plan_lock_invalid", str(error), "#/plan_lock",
+            "Retrieve the original analysis lock and check its recorded SHA-256 digest.",
+        )]
+
+    lock = {
+        **source,
+        "status": "mismatched" if changed else "matched",
+        "required": required,
+        "matches_declared_sha256": True if digest else None,
+        "changed_fields": changed,
+    }
+    findings = []
+    if changed:
+        findings.append(_finding(
+            "plan_lock_mismatch", "The current analysis diverges from the frozen plan.",
+            source["path"],
+            "Audit the original prespecified analysis or evaluate the revised plan on fresh test evidence.",
+        ))
+    return lock, findings
 
 
 def _check_budget(claim: dict, location: str, tolerance: float) -> None:
@@ -124,28 +160,16 @@ def _check_mechanism(claim: dict, evidence: Evidence, sources: dict) -> str:
 
 
 def _audit_claim(
-    claim: dict, index: int, evidence: Evidence, alpha: float, tolerance: float, blocked: bool,
+    claim: dict, hypothesis: dict, index: int, evidence: Evidence, plan: dict, design: dict,
+    blocked: bool,
 ) -> dict:
     location = f"#/claims/{index}"
-    claim_id = nonempty_text(claim.get("id"), f"{location}/id")
-    statement = nonempty_text(claim.get("statement"), f"{location}/statement")
-    metric = nonempty_text(claim.get("metric"), f"{location}/metric")
-    method = nonempty_text(claim.get("method"), f"{location}/method")
-    baseline = nonempty_text(claim.get("baseline"), f"{location}/baseline")
-    if method == baseline or "unit" in (method, baseline):
-        raise ValueError(f"{claim_id}: method and baseline must be distinct CSV columns other than unit.")
-    kind = claim.get("kind")
-    if kind not in ("performance", "mechanism"):
-        raise ValueError(f"{claim_id}: kind must be performance or mechanism.")
-    direction = claim.get("direction")
-    if direction not in ("higher", "lower"):
-        raise ValueError(f"{claim_id}: direction must be higher or lower.")
-    margin = number(claim.get("margin"), f"{location}/margin")
-    if margin < 0:
-        raise ValueError(f"{claim_id}: margin must be nonnegative.")
-    planned = unique_strings(claim.get("planned_units"), f"{location}/planned_units")
-    if len(planned) < 3:
-        raise ValueError(f"{claim_id}: at least three planned paired units are required.")
+    test = hypothesis["test"]
+    method = hypothesis["method"]
+    baseline = hypothesis["baseline"]
+    direction = hypothesis["direction"]
+    margin = hypothesis["margin"]
+    planned = set(hypothesis["planned_units"])
 
     sources = {"manifest": location}
     findings = []
@@ -155,10 +179,12 @@ def _audit_claim(
     try:
         name, digest = evidence_ref(claim.get("results"), f"{location}/results")
         data, sources["results"] = evidence.read(name, digest)
-        pairs, absent_values = read_pairs(data, method, baseline, direction)
+        pairs, absent_values = read_pairs(
+            data, method, baseline, direction, win_margin=margin if test == "paired_win" else None,
+        )
         missing = sorted(planned - pairs.keys())
         extra = sorted(pairs.keys() - planned)
-        complete = {unit: value for unit, value in pairs.items() if value[0] is not None}
+        complete = {unit: value for unit, value in pairs.items() if value.difference is not None}
         if missing or extra or absent_values:
             findings.append(_finding(
                 "run_inventory_mismatch",
@@ -168,12 +194,15 @@ def _audit_claim(
             ))
         sources["results"].update({
             "complete_pairs": [
-                {"unit": unit, "csv_line": line} for unit, (_, line) in sorted(complete.items())
+                {"unit": unit, "csv_line": pair.csv_line} for unit, pair in sorted(complete.items())
             ],
             "missing_units": missing,
             "unplanned_units": extra,
             "incomplete_units": sorted(absent_values),
         })
+        if test == "paired_win":
+            for row in sources["results"]["complete_pairs"]:
+                row["exceeds_margin"] = complete[row["unit"]].exceeds_margin
     except EVIDENCE_ERRORS as error:
         findings.append(_finding(
             "pair_evidence_invalid", str(error), f"{location}/results",
@@ -181,14 +210,14 @@ def _audit_claim(
         ))
 
     try:
-        _check_budget(claim, f"{location}/budgets", tolerance)
+        _check_budget(claim, f"{location}/budgets", plan["budget_relative_tolerance"])
     except (ValueError, OverflowError) as error:
         findings.append(_finding(
             "baseline_fairness_unverified", str(error), f"{location}/budgets",
             "Run a matched baseline with the same test split, training recipe, and budget.",
         ))
 
-    if kind == "mechanism":
+    if hypothesis["kind"] == "mechanism":
         try:
             mechanism_factor = _check_mechanism(claim, evidence, sources)
         except EVIDENCE_ERRORS as error:
@@ -210,10 +239,25 @@ def _audit_claim(
                 "Supply the cited manuscript file and identify the exact claim location.",
             ))
 
+    assumptions_field = f"{test}_assumptions_reviewed"
+    if design.get(assumptions_field) is not True:
+        findings.append(_finding(
+            "assumptions_unverified", f"Review of {test} assumptions is missing.",
+            f"#/design/{assumptions_field}",
+            "Review the independent paired units and the assumptions of the prespecified test.",
+        ))
+
     statistics = None
     if not blocked and not findings:
         try:
-            statistics = paired_t([value for value, _ in complete.values()], margin, alpha)
+            alpha = plan["alpha"]
+            family_size = len(plan["claims"])
+            if test == "paired_t":
+                differences = [pair.difference for pair in complete.values()]
+                statistics = paired_t(differences, margin, alpha, family_size)
+            else:
+                wins = sum(pair.exceeds_margin is True for pair in complete.values())
+                statistics = paired_win(wins, len(complete), hypothesis["min_win_probability"], alpha, family_size)
         except (ValueError, OverflowError) as error:
             findings.append(_finding(
                 "inference_unavailable", str(error), f"{location}/results",
@@ -221,13 +265,16 @@ def _audit_claim(
             ))
 
     return {
-        "id": claim_id,
-        "statement": statement,
-        "kind": kind,
+        "id": hypothesis["id"],
+        "statement": hypothesis["statement"],
+        "kind": hypothesis["kind"],
+        "test": test,
+        "estimand": TESTS[test],
         "mechanism_factor": mechanism_factor,
-        "comparison": {"method": method, "baseline": baseline, "metric": metric, "direction": direction},
+        "comparison": {"method": method, "baseline": baseline, "metric": hypothesis["metric"], "direction": direction},
         "minimum_effect": margin,
-        "planned_units": sorted(planned),
+        "minimum_win_probability": hypothesis.get("min_win_probability"),
+        "planned_units": hypothesis["planned_units"],
         "observed_complete_pairs": len(complete),
         "sources": sources,
         "findings": findings,
@@ -235,31 +282,20 @@ def _audit_claim(
     }
 
 
-def audit(manifest: str | Path) -> dict:
+def audit(manifest: str | Path, *, require_lock: bool = False) -> dict:
     """Audit a version-1 JSON bundle. Paths resolve relative to the manifest."""
-    path = Path(manifest).resolve()
-    evidence = Evidence(path.parent)
-    content, manifest_source = evidence.read(path.name)
-    bundle = read_json(content, path.name)
-    if type(bundle.get("schema_version")) is not int or bundle["schema_version"] != 1:
-        raise ValueError("schema_version must be 1.")
-    alpha = number(bundle.get("alpha"), "alpha")
-    tolerance = number(bundle.get("budget_relative_tolerance"), "budget_relative_tolerance")
-    if not (0 < alpha < 1 and 0 <= tolerance <= 1):
-        raise ValueError("Require 0 < alpha < 1 and 0 <= budget_relative_tolerance <= 1.")
-    specification = bundle.get("claims")
-    if not isinstance(specification, list) or not specification:
-        raise ValueError("claims must be a nonempty array.")
-
+    bundle, evidence, manifest_source = read_manifest(manifest)
+    plan = build_plan(bundle)
+    alpha = plan["alpha"]
+    design = object_only(bundle.get("design", {}), "design")
+    lock, plan_findings = _check_plan_lock(bundle, evidence, plan, require_lock)
     artifacts, bundle_findings = _check_artifacts(bundle, evidence)
-    bundle_findings.extend(_check_design(bundle))
+    bundle_findings.extend(_check_design(design))
+    bundle_findings.extend(plan_findings)
     claims = [
-        _audit_claim(object_only(item, f"claims[{index}]"), index, evidence, alpha, tolerance,
-                     blocked=bool(bundle_findings))
-        for index, item in enumerate(specification)
+        _audit_claim(claim, hypothesis, index, evidence, plan, design, blocked=bool(bundle_findings))
+        for index, (claim, hypothesis) in enumerate(zip(bundle["claims"], plan["claims"].values()))
     ]
-    if len({claim["id"] for claim in claims}) != len(claims):
-        raise ValueError("Claim IDs must be unique.")
 
     # Keep unavailable claims in the family so missing evidence never shrinks the correction.
     adjusted = holm_adjust([claim["statistics"]["raw_p"] if claim["statistics"] else 1.0 for claim in claims])
@@ -273,9 +309,9 @@ def audit(manifest: str | Path) -> dict:
             status = "supported" if adjusted_p <= alpha else "insufficient"
             if status == "insufficient":
                 claim["findings"].append(_finding(
-                    "threshold_not_met", "The adjusted test did not clear the practical-effect threshold.",
+                    "threshold_not_met", "The adjusted test did not support the prespecified threshold.",
                     claim["sources"]["manifest"],
-                    "Plan a new fixed-sample evaluation using a justified effect size and variance estimate.",
+                    "Plan a fresh fixed-sample evaluation with a sample size justified for the chosen estimand.",
                 ))
         claim["status"] = status
         summary[status] += 1
@@ -283,16 +319,20 @@ def audit(manifest: str | Path) -> dict:
         finding["next_step"]
         for finding in bundle_findings + [finding for claim in claims for finding in claim["findings"]]
     ))
+    tests = sorted({claim["test"] for claim in claims})
     return {
         "schema_version": 1,
         "manifest": manifest_source,
         "analysis": {
-            "test": "one-sided paired t-test against the minimum effect",
+            "test": "one-sided paired t-test against the minimum effect" if tests == ["paired_t"] else "prespecified paired tests",
+            "tests": tests,
             "multiplicity": "Holm family-wise error control",
+            "interval_multiplicity": "Bonferroni simultaneous coverage",
             "alpha": alpha,
             "family_size": len(claims),
-            "budget_relative_tolerance": tolerance,
+            "budget_relative_tolerance": plan["budget_relative_tolerance"],
         },
+        "plan_lock": lock,
         "artifact_inventory": artifacts,
         "file_inventory": list(evidence.files.values()),
         "bundle_findings": bundle_findings,

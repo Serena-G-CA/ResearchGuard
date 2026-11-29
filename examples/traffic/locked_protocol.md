@@ -1,0 +1,3 @@
+# Synthetic mixed-test protocol
+
+This fictional protocol illustrates a locked analysis on eight seed pairs over one fixed test split. Its complete family contains three claims. A paired *t* test evaluates whether the graph-edge ablation reduces mean absolute error by more than 0.05. An exact binomial test evaluates whether the chance of a reduction larger than 0.05 exceeds 0.5 across paired runs. The final paired *t* test evaluates a separate mean threshold of 0.20. Use Holm adjustment at 0.05 and 95% simultaneous Bonferroni intervals. The source CSV contains invented values for demonstrating the software.

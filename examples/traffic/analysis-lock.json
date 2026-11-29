@@ -1,0 +1,95 @@
+{
+  "lock_version": 1,
+  "plan": {
+    "alpha": 0.05,
+    "budget_relative_tolerance": 0.05,
+    "claims": {
+      "graph-topology": {
+        "baseline": "no_graph",
+        "direction": "lower",
+        "id": "graph-topology",
+        "kind": "mechanism",
+        "margin": 0.05,
+        "mechanism": {
+          "baseline_config": {
+            "path": "no_graph.json",
+            "sha256": "801c31377e79d79d979c9127563f19845298159053d99d0a92c276b3416997cc"
+          },
+          "factor": "graph_edges",
+          "method_config": {
+            "path": "graph.json",
+            "sha256": "72f3a7652ad94351e8f0f1a3fa883c7d6a08924b76d9c47ae033bcba0ffd8128"
+          }
+        },
+        "method": "graph",
+        "metric": "MAE",
+        "planned_units": [
+          "seed-01",
+          "seed-02",
+          "seed-03",
+          "seed-04",
+          "seed-05",
+          "seed-06",
+          "seed-07",
+          "seed-08"
+        ],
+        "results_path": "paired_mae.csv",
+        "statement": "In this matched synthetic ablation, graph edges reduce mean MAE by more than 0.05.",
+        "test": "paired_t"
+      },
+      "graph-win": {
+        "baseline": "no_graph",
+        "direction": "lower",
+        "id": "graph-win",
+        "kind": "performance",
+        "margin": 0.05,
+        "method": "graph",
+        "metric": "MAE",
+        "min_win_probability": 0.5,
+        "planned_units": [
+          "seed-01",
+          "seed-02",
+          "seed-03",
+          "seed-04",
+          "seed-05",
+          "seed-06",
+          "seed-07",
+          "seed-08"
+        ],
+        "results_path": "paired_mae.csv",
+        "statement": "Across paired runs on this fixed test split, the chance of an MAE reduction above 0.05 exceeds 0.5.",
+        "test": "paired_win"
+      },
+      "large-gain": {
+        "baseline": "no_graph",
+        "direction": "lower",
+        "id": "large-gain",
+        "kind": "performance",
+        "margin": 0.2,
+        "method": "graph",
+        "metric": "MAE",
+        "planned_units": [
+          "seed-01",
+          "seed-02",
+          "seed-03",
+          "seed-04",
+          "seed-05",
+          "seed-06",
+          "seed-07",
+          "seed-08"
+        ],
+        "results_path": "paired_mae.csv",
+        "statement": "The graph model reduces mean MAE by more than 0.20.",
+        "test": "paired_t"
+      }
+    },
+    "protocol": {
+      "path": "locked_protocol.md",
+      "sha256": "5343dce17a56a5328b83fc8a87267c8a3f1c1c1ac26d13f7399a00b82dbb7214"
+    },
+    "splits": {
+      "path": "splits.json",
+      "sha256": "0f0e7cea12434cef186bfaf493ba496456e0ced84ba8d338bd13f180cbcd0648"
+    }
+  }
+}

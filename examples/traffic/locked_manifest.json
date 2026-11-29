@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "alpha": 0.05,
+  "budget_relative_tolerance": 0.05,
+  "design": {
+    "fixed_before_test": true,
+    "test_used_for_selection": false,
+    "paired_t_assumptions_reviewed": true,
+    "paired_win_assumptions_reviewed": true
+  },
+  "artifacts": {
+    "protocol": {
+      "path": "locked_protocol.md",
+      "sha256": "5343dce17a56a5328b83fc8a87267c8a3f1c1c1ac26d13f7399a00b82dbb7214"
+    },
+    "splits": {
+      "path": "splits.json",
+      "sha256": "0f0e7cea12434cef186bfaf493ba496456e0ced84ba8d338bd13f180cbcd0648"
+    },
+    "code": {
+      "path": "generate_runs.py"
+    },
+    "environment": {
+      "path": "environment.txt"
+    },
+    "data_manifest": {
+      "path": "data_manifest.json"
+    }
+  },
+  "claims": [
+    {
+      "method": "graph",
+      "baseline": "no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.05,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "paired_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "graph-topology",
+      "kind": "mechanism",
+      "mechanism": {
+        "factor": "graph_edges",
+        "method_config": {
+          "path": "graph.json",
+          "sha256": "72f3a7652ad94351e8f0f1a3fa883c7d6a08924b76d9c47ae033bcba0ffd8128"
+        },
+        "baseline_config": {
+          "path": "no_graph.json",
+          "sha256": "801c31377e79d79d979c9127563f19845298159053d99d0a92c276b3416997cc"
+        }
+      },
+      "statement": "In this matched synthetic ablation, graph edges reduce mean MAE by more than 0.05."
+    },
+    {
+      "method": "graph",
+      "baseline": "no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.05,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "paired_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "graph-win",
+      "kind": "performance",
+      "statement": "Across paired runs on this fixed test split, the chance of an MAE reduction above 0.05 exceeds 0.5.",
+      "test": "paired_win",
+      "min_win_probability": 0.5
+    },
+    {
+      "method": "graph",
+      "baseline": "no_graph",
+      "metric": "MAE",
+      "direction": "lower",
+      "margin": 0.2,
+      "planned_units": [
+        "seed-01",
+        "seed-02",
+        "seed-03",
+        "seed-04",
+        "seed-05",
+        "seed-06",
+        "seed-07",
+        "seed-08"
+      ],
+      "results": {
+        "path": "paired_mae.csv"
+      },
+      "budgets": {
+        "method": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "baseline": {
+          "parameters": 20000,
+          "training_steps": 1800,
+          "tuning_trials": 4,
+          "training_compute": 10.0,
+          "split": "test",
+          "recipe": "traffic-fixed-demo-v1"
+        },
+        "compute_unit": "TFLOP"
+      },
+      "id": "large-gain",
+      "kind": "performance",
+      "statement": "The graph model reduces mean MAE by more than 0.20."
+    }
+  ],
+  "plan_lock": {
+    "path": "analysis-lock.json",
+    "sha256": "a5aff9c67ae7dd28d26467a4c4c150096bd160f8f50290816be1473a256ed3fb"
+  }
+}

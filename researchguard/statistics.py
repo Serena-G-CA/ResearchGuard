@@ -3,7 +3,7 @@
 from math import isfinite, sqrt
 from statistics import mean, stdev
 
-from scipy.stats import t
+from scipy.stats import beta, binom, t
 
 
 def holm_adjust(p_values: list[float]) -> list[float]:
@@ -19,7 +19,9 @@ def holm_adjust(p_values: list[float]) -> list[float]:
     return adjusted
 
 
-def paired_t(differences: list[float], margin: float, alpha: float) -> dict:
+def paired_t(
+    differences: list[float], margin: float, alpha: float, family_size: int = 1,
+) -> dict:
     """Test whether the population mean oriented difference exceeds margin."""
     n = len(differences)
     if n < 3 or any(not isfinite(value) for value in differences):
@@ -28,19 +30,44 @@ def paired_t(differences: list[float], margin: float, alpha: float) -> dict:
     standard_error = stdev(differences) / sqrt(n)
     if not isfinite(standard_error) or standard_error <= 0:
         raise ValueError("Paired differences must have positive, finite variation.")
-    critical = float(t.isf(alpha / 2, n - 1))
-    interval = [
-        estimate - critical * standard_error,
-        estimate + critical * standard_error,
-    ]
-    if not all(isfinite(value) for value in interval):
-        raise ValueError("The confidence interval is outside the supported numeric range.")
+    intervals = {}
+    for name, divisor in (("pointwise_ci", 1), ("familywise_ci", family_size)):
+        critical = float(t.isf(alpha / (2 * divisor), n - 1))
+        interval = [estimate - critical * standard_error, estimate + critical * standard_error]
+        if not all(isfinite(value) for value in interval):
+            raise ValueError("The confidence interval is outside the supported numeric range.")
+        intervals[name] = interval
     statistic = (estimate - margin) / standard_error
     return {
         "n": n,
         "mean_improvement": estimate,
         "standard_error": standard_error,
         "pointwise_ci_level": 1 - alpha,
-        "pointwise_ci": interval,
+        "familywise_ci_level": 1 - alpha,
+        **intervals,
         "raw_p": float(t.sf(statistic, n - 1)),
+    }
+
+
+def paired_win(wins: int, n: int, probability: float, alpha: float, family_size: int = 1) -> dict:
+    """Test whether P(oriented difference > margin) exceeds probability."""
+    if n < 3 or not 0 <= wins <= n or not 0.5 <= probability < 1:
+        raise ValueError("Require at least three paired units and a valid win threshold.")
+
+    def interval(divisor: int) -> list[float]:
+        tail = alpha / (2 * divisor)
+        lower = float(beta.ppf(tail, wins, n - wins + 1)) if wins else 0.0
+        upper = float(beta.isf(tail, wins + 1, n - wins)) if wins < n else 1.0
+        return [lower, upper]
+
+    return {
+        "n": n,
+        "wins": wins,
+        "win_probability": wins / n,
+        "min_win_probability": probability,
+        "pointwise_ci_level": 1 - alpha,
+        "pointwise_ci": interval(1),
+        "familywise_ci_level": 1 - alpha,
+        "familywise_ci": interval(family_size),
+        "raw_p": float(binom.sf(wins - 1, n, probability)),
     }

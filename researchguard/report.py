@@ -9,6 +9,20 @@ def _text(value: str) -> str:
     return re.sub(r"([\\`*_{}\[\]()#|~])", r"\\\1", html.escape(value, quote=False))
 
 
+def _stat_cells(claim: dict) -> list[str]:
+    stat = claim["statistics"]
+    if not stat:
+        return ["—"] * 5
+    paired_win = claim["test"] == "paired_win"
+    estimate = f"{stat['win_probability']:.2%}" if paired_win else f"{stat['mean_improvement']:.6g}"
+    precision = ".2%" if paired_win else ".6g"
+    intervals = [
+        "[" + ", ".join(format(bound, precision) for bound in stat[field]) + "]"
+        for field in ("pointwise_ci", "familywise_ci")
+    ]
+    return [estimate, *intervals, f"{stat['raw_p']:.6g}", f"{stat['holm_p']:.6g}"]
+
+
 def render_markdown(report: dict) -> str:
     analysis = report["analysis"]
     summary = report["summary"]
@@ -18,27 +32,22 @@ def render_markdown(report: dict) -> str:
         f"**{len(report['claims'])} claims** · {summary['supported']} supported · "
         f"{summary['insufficient']} insufficient · {summary['blocked']} blocked",
         "",
-        f"One-sided paired *t*-tests against each minimum effect. Holm adjustment across "
-        f"{analysis['family_size']} claims at α = {analysis['alpha']:g}.",
+        f"Holm adjustment across {analysis['family_size']} claims at α = {analysis['alpha']:g}. "
+        f"Intervals have {1 - analysis['alpha']:.2%} nominal coverage, pointwise or jointly as labeled.",
+        f"Analysis lock **{report['plan_lock']['status']}**.",
         "",
-        "| Claim | Status | Complete pairs | Mean improvement | Pointwise CI | Raw p | Holm p |",
-        "| --- | --- | ---: | ---: | --- | ---: | ---: |",
+        "| Claim | Status | Pairs | Estimate | Pointwise CI | Simultaneous CI | Raw p | Holm p |",
+        "| --- | --- | ---: | ---: | --- | --- | ---: | ---: |",
     ]
     for claim in report["claims"]:
-        stat = claim["statistics"]
-        columns = ["—"] * 4
-        if stat:
-            lo, hi = stat["pointwise_ci"]
-            columns = [
-                f"{stat['mean_improvement']:.6g}",
-                f"{stat['pointwise_ci_level']:.2%} [{lo:.6g}, {hi:.6g}]",
-                f"{stat['raw_p']:.6g}",
-                f"{stat['holm_p']:.6g}",
-            ]
         lines.append(
             f"| {_text(claim['id'])} | {claim['status']} | {claim['observed_complete_pairs']} | "
-            + " | ".join(columns) + " |"
+            + " | ".join(_stat_cells(claim)) + " |"
         )
+    changed = report["plan_lock"].get("changed_fields", [])
+    if changed:
+        lines.extend(["", "## Changes from the frozen plan", ""])
+        lines.extend(f"- {_text(pointer)}" for pointer in changed)
     if report["bundle_findings"]:
         lines.extend(["", "## Bundle findings", ""])
         lines.extend(_finding_line(finding) for finding in report["bundle_findings"])
@@ -55,6 +64,15 @@ def render_markdown(report: dict) -> str:
             f"{_text(comparison['metric'])} ({comparison['direction']} is better). "
             f"Minimum improvement {claim['minimum_effect']:g}.",
         ])
+        if claim["test"] == "paired_win":
+            lines.append(
+                f"- Exact binomial test of whether the chance of exceeding that improvement is "
+                f"above {claim['minimum_win_probability']:.2%}. Ties at the margin count as non-wins."
+            )
+            if claim["statistics"]:
+                lines.append(f"- {claim['statistics']['wins']} of {claim['statistics']['n']} pairs exceeded the margin.")
+        else:
+            lines.append("- One-sided paired *t*-test of mean improvement against the margin.")
         if claim["mechanism_factor"]:
             lines.append(f"- Ablation factor {_text(claim['mechanism_factor'])}. Interpret within these configurations.")
         if claim["kind"] == "performance":
@@ -80,8 +98,8 @@ def render_markdown(report: dict) -> str:
         lines.append(f"- {_text(source['path'])} · `{source['sha256']}`")
     lines.extend([
         "",
-        "The gate assumes a fixed analysis plan, independent paired differences, and valid paired "
-        "*t* p-values. Confidence intervals are pointwise. The JSON report records CSV line "
+        "The gate assumes a fixed analysis plan and independent paired units within each test. "
+        "Simultaneous intervals use Bonferroni coverage. The JSON report records CSV line "
         "references for complete pairs and the details of the run inventory.",
         "",
     ])
