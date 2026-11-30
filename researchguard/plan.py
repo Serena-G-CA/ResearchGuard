@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 
 from .evidence import Evidence, nonempty_text, number, object_only, read_json, unique_strings
+from .statistics import SEQUENTIAL_METHOD
 
 
 TESTS = {
     "paired_t": "mean improvement",
     "paired_win": "probability of exceeding the minimum effect",
+    "sequential_win": "probability of exceeding the minimum effect under sequential monitoring",
 }
 
 
@@ -35,21 +37,23 @@ def _test_definition(claim: dict, index: int) -> dict:
     hypothesis["margin"] = number(claim.get("margin"), f"{location}/margin")
     if hypothesis["margin"] < 0:
         raise ValueError(f"{claim_id}: margin must be nonnegative.")
-    hypothesis["planned_units"] = sorted(unique_strings(claim.get("planned_units"), f"{location}/planned_units"))
-    if len(hypothesis["planned_units"]) < 3:
-        raise ValueError(f"{claim_id}: at least three planned paired units are required.")
-
     test = nonempty_text(claim.get("test", "paired_t"), f"{location}/test")
     if test not in TESTS:
-        raise ValueError(f"{claim_id}: test must be paired_t or paired_win.")
+        raise ValueError(f"{claim_id}: test must be one of {', '.join(TESTS)}.")
     hypothesis["test"] = test
-    if test == "paired_win":
+    units = unique_strings(claim.get("planned_units"), f"{location}/planned_units")
+    if len(units) < 3:
+        raise ValueError(f"{claim_id}: at least three planned paired units are required.")
+    hypothesis["planned_units"] = list(claim["planned_units"]) if test == "sequential_win" else sorted(units)
+    if test in {"paired_win", "sequential_win"}:
         probability = number(claim.get("min_win_probability", 0.5), f"{location}/min_win_probability")
         if not 0.5 <= probability < 1:
             raise ValueError(f"{claim_id}: min_win_probability must be in [0.5, 1).")
         hypothesis["min_win_probability"] = probability
     elif "min_win_probability" in claim:
-        raise ValueError(f"{claim_id}: min_win_probability applies only to paired_win.")
+        raise ValueError(f"{claim_id}: min_win_probability applies only to win tests.")
+    if test == "sequential_win":
+        hypothesis["sequential_method"] = SEQUENTIAL_METHOD
 
     results = claim.get("results")
     hypothesis["results_path"] = results.get("path") if isinstance(results, dict) else None
@@ -60,7 +64,7 @@ def _test_definition(claim: dict, index: int) -> dict:
 
 
 def build_plan(bundle: dict) -> dict:
-    """Normalize statistical choices. Claim and run list order carry no meaning."""
+    """Normalize statistical choices. Preserve run order for sequential tests."""
     if type(bundle.get("schema_version")) is not int or bundle["schema_version"] != 1:
         raise ValueError("schema_version must be 1.")
     alpha = number(bundle.get("alpha"), "alpha")

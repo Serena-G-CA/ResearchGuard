@@ -10,7 +10,7 @@ import numpy as np
 from scipy.stats import binom, binomtest, t
 
 from researchguard import audit
-from researchguard.statistics import holm_adjust
+from researchguard.statistics import holm_adjust, sequential_win
 
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "traffic"
@@ -29,6 +29,13 @@ CASES = (
     ("duplicate-pair", "manifest.json", "graph-topology", "blocked", ("pair_evidence_invalid",)),
     ("win-test-ties", "manifest.json", "graph-topology", "insufficient", ("threshold_not_met",)),
     ("holm-borderline", "manifest.json", "graph-topology", "insufficient", ("threshold_not_met",)),
+    ("sequential-early-support", "sequential_manifest.json", "sequential-graph-win", "supported", ()),
+    ("sequential-short-prefix", "sequential_manifest.json", "sequential-graph-win", "insufficient",
+     ("sequential_evidence_pending",)),
+    ("sequential-skipped-run", "sequential_manifest.json", "sequential-graph-win", "blocked",
+     ("sequential_prefix_invalid",)),
+    ("sequential-reordered-plan", "sequential_manifest.json", "sequential-graph-win", "blocked",
+     ("plan_lock_mismatch",)),
 )
 
 
@@ -52,6 +59,13 @@ def _change_case(case: str, bundle: dict, root: Path) -> None:
     elif case == "duplicate-pair":
         with (root / "paired_mae.csv").open("a", encoding="utf-8") as file:
             file.write("seed-01,2.32,2.48\n")
+    elif case == "sequential-reordered-plan":
+        bundle["claims"][0]["planned_units"].reverse()
+    elif case in {"sequential-short-prefix", "sequential-skipped-run"}:
+        path = root / "sequential_mae.csv"
+        rows = path.read_text(encoding="utf-8").splitlines()
+        selected = rows[:4] if case == "sequential-short-prefix" else rows[:2] + rows[3:]
+        path.write_text("\n".join(selected) + "\n", encoding="utf-8")
     elif case in {"win-test-ties", "holm-borderline"}:
         target = bundle["claims"][0]
         target.update(test="paired_win", kind="performance")
@@ -147,16 +161,52 @@ def simulate_null(trials: int, seed: int) -> dict:
     }
 
 
+def simulate_monitoring(trials: int, seed: int) -> dict:
+    """Replay repeated fixed tests and the anytime-valid gate on the same null streams."""
+    alpha, null, horizon = 0.05, 0.5, 100
+    generator = np.random.default_rng(seed)
+    looks = np.arange(1, horizon + 1)
+    repeated = anytime = 0
+    for start in range(0, trials, 256):
+        batch = min(256, trials - start)
+        outcomes = generator.random((batch, horizon)) < null
+        wins = np.cumsum(outcomes, axis=1)
+        fixed_p = binom.sf(wins - 1, looks, null)
+        repeated += int((fixed_p.min(axis=1) <= alpha).sum())
+        anytime += sum(sequential_win(row.tolist(), null)["raw_p"] <= alpha for row in outcomes)
+
+    def summarize(crossings: int) -> dict:
+        interval = binomtest(crossings, trials).proportion_ci()
+        return {
+            "false_accepted_streams": crossings,
+            "rate": crossings / trials,
+            "monte_carlo_ci": [interval.low, interval.high],
+        }
+
+    return {
+        "trials": trials,
+        "seed": seed,
+        "alpha": alpha,
+        "null_win_probability": null,
+        "max_looks": horizon,
+        "repeated_fixed_sample": summarize(repeated),
+        "anytime_valid": summarize(anytime),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--null-trials", type=int, default=0)
+    parser.add_argument("--sequential-trials", type=int, default=0)
     parser.add_argument("--seed", type=int, default=2027)
     args = parser.parse_args()
-    if args.null_trials < 0 or args.seed < 0:
-        parser.error("null-trials and seed must be nonnegative")
+    if min(args.null_trials, args.sequential_trials, args.seed) < 0:
+        parser.error("Trial counts and seed must be nonnegative.")
     report = run_cases()
     if args.null_trials:
         report["all_null_simulation"] = simulate_null(args.null_trials, args.seed)
+    if args.sequential_trials:
+        report["sequential_null_simulation"] = simulate_monitoring(args.sequential_trials, args.seed)
     print(json.dumps(report, indent=2))
     return int(report["cases_passed"] != len(report["cases"]))
 

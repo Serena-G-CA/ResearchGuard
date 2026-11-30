@@ -1,6 +1,7 @@
 """Generate fictional paired traffic forecasting results for the demo."""
 
 import csv
+import json
 from pathlib import Path
 
 
@@ -17,6 +18,12 @@ def generate() -> None:
     confounded = [(unit, graph, f"{float(baseline) + 0.02:.3f}") for unit, graph, baseline in rows]
     selections = {"paired_mae.csv": rows, "selected_mae.csv": rows[:2] + rows[3:]}
     selections["confounded_mae.csv"] = confounded
+    sequential = json.loads((ROOT / "sequential_manifest.json").read_bytes())
+    units = sequential["claims"][0]["planned_units"]
+    selections["sequential_mae.csv"] = [
+        (unit, f"{2.33 + 0.01 * (index % 4):.2f}", "2.48" if index < 12 else "2.33")
+        for index, unit in enumerate(units[:14])
+    ]
     for name, selection in selections.items():
         with (ROOT / name).open("w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file, lineterminator="\n")

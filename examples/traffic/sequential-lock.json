@@ -1,0 +1,57 @@
+{
+  "lock_version": 1,
+  "plan": {
+    "alpha": 0.05,
+    "budget_relative_tolerance": 0.05,
+    "claims": {
+      "sequential-graph-win": {
+        "baseline": "no_graph",
+        "direction": "lower",
+        "id": "sequential-graph-win",
+        "kind": "performance",
+        "margin": 0.05,
+        "method": "graph",
+        "metric": "MAE",
+        "min_win_probability": 0.5,
+        "planned_units": [
+          "seed-03",
+          "seed-01",
+          "seed-02",
+          "seed-04",
+          "seed-05",
+          "seed-06",
+          "seed-07",
+          "seed-08",
+          "seed-09",
+          "seed-10",
+          "seed-11",
+          "seed-12",
+          "seed-13",
+          "seed-14",
+          "seed-15",
+          "seed-16",
+          "seed-17",
+          "seed-18",
+          "seed-19",
+          "seed-20",
+          "seed-21",
+          "seed-22",
+          "seed-23",
+          "seed-24"
+        ],
+        "results_path": "sequential_mae.csv",
+        "sequential_method": "bernoulli-mixture-v1",
+        "statement": "The chance of an MAE reduction exceeding 0.05 is above 50% across the planned seed stream.",
+        "test": "sequential_win"
+      }
+    },
+    "protocol": {
+      "path": "sequential_protocol.md",
+      "sha256": "ba1af1c464676f892337fa86e5a324439f513de6ff6749f8db1023353f66f7f5"
+    },
+    "splits": {
+      "path": "splits.json",
+      "sha256": "0f0e7cea12434cef186bfaf493ba496456e0ced84ba8d338bd13f180cbcd0648"
+    }
+  }
+}

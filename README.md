@@ -38,7 +38,17 @@ The [original example](examples/traffic/manifest.json) illustrates blocked claim
 2. Run `researchguard freeze manifest.json --output analysis-lock.json` and preserve the lock and SHA-256 in a dated record. Put the lock file and its digest in your manifest under `plan_lock`.
 3. Collect the planned observations, attach the supporting artifacts, and audit with `--require-lock`. The report identifies any changed fields by JSON pointer.
 
-Use `paired_t` for claims about mean improvement. Use `paired_win` for claims about the chance of surpassing the practical threshold. The latter uses an exact binomial test on paired wins and counts ties at the threshold among non-wins. The engine applies Holm across either type and reports pointwise and simultaneous confidence intervals. See the [evidence bundle format](skills/researchguard/references/evidence-bundle.md) for inputs, assumptions, and provenance.
+Use `paired_t` for claims about mean improvement. Use `paired_win` for claims about the chance of surpassing the practical threshold. The latter uses an exact binomial test on paired wins and counts ties at the threshold among non-wins. The engine applies Holm across the full family and reports pointwise and simultaneous confidence intervals for fixed-sample tests. See the [evidence bundle format](skills/researchguard/references/evidence-bundle.md) for inputs, assumptions, and provenance.
+
+## Monitor results as pairs arrive
+
+Use `sequential_win` to test whether the chance of exceeding a practical effect threshold is above a declared level. Freeze the comparison and run order before the first outcome. The audit accepts an ordered prefix of completed pairs and uses an anytime-valid p-value for repeated checks and early stopping. Each look, peak evidence value, and pending run is available in the JSON report.
+
+```bash
+researchguard audit examples/traffic/sequential_manifest.json --require-supported
+```
+
+The [sequential example](examples/traffic/sequential_manifest.json) processes 14 of 24 planned pairs. Twelve clear the practical margin. The evidence peaks at pair 12 and the audit supports the claim with an anytime p-value of 0.00157. See the [conditional null assumption and method](skills/researchguard/references/evidence-bundle.md#monitor-a-sequential-claim).
 
 ## Use the Agent Skill
 
@@ -64,17 +74,19 @@ for claim in report["claims"]:
 
 ## ResearchGuard-Bench
 
-Run the [labeled synthetic benchmark](benchmarks/README.md) and optional null simulation.
+Run the [labeled synthetic benchmark](benchmarks/README.md) and optional null simulations.
 
 ```bash
 python -m unittest discover -s tests -v
-python -m benchmarks.run --null-trials 5000 --seed 2027
+python -m benchmarks.run --null-trials 5000 --sequential-trials 5000 --seed 2027
 ```
 
-All 12 labeled scenarios pass. With eight correlated hypotheses at the null boundary and 5,000 simulated families, the rate of families with at least one false acceptance is 17.84% with unadjusted p-values and 2.96% with Holm adjustment. The Holm estimate has a 95% Monte Carlo interval of 2.51% to 3.47% for this generator.
+The benchmark contains 16 labeled scenarios. With eight correlated hypotheses at the null boundary and 5,000 simulated families, the rate of families with at least one false acceptance is 17.84% with unadjusted p-values and 2.96% with Holm adjustment. The Holm estimate has a 95% Monte Carlo interval of 2.51% to 3.47% for this generator.
+
+For 5,000 sequential null streams with up to 100 looks each, repeatedly applying a single-look binomial test at 0.05 produced at least one false acceptance in 19.40% of streams. The anytime-valid rule produced a false acceptance in 2.28% of the same streams (95% Monte Carlo interval 1.88% to 2.73%).
 
 ## Scope
 
-The engine checks fixed-sample claims using independent paired units, declared assumptions, and the full hypothesis family. A lock verifies agreement with the archived plan. Its timestamp comes from the dated external record. Artifact verification covers presence, hashes, declared budget comparisons, exact split-ID overlap, and config-level controls. The researcher verifies provenance, hidden leakage, and the scope of manuscript claims.
+The engine checks fixed-sample and prospectively monitored claims under their declared assumptions and frozen hypothesis families. A lock verifies agreement with the archived plan. Its timestamp comes from the dated external record. Artifact verification covers presence, hashes, declared budget comparisons, exact split-ID overlap, and config-level controls. The researcher verifies provenance, hidden leakage, and the scope of manuscript claims.
 
 [MIT License](LICENSE) · [Citation](CITATION.cff)

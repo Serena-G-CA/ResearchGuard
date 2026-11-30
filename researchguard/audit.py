@@ -18,7 +18,7 @@ from .evidence import (
     unique_strings,
 )
 from .plan import TESTS, build_plan, plan_changes, read_manifest
-from .statistics import holm_adjust, paired_t, paired_win
+from .statistics import holm_adjust, paired_t, paired_win, sequential_win
 
 
 EVIDENCE_ERRORS = (OSError, ValueError, OverflowError, RuntimeError, csv.Error)
@@ -169,7 +169,9 @@ def _audit_claim(
     baseline = hypothesis["baseline"]
     direction = hypothesis["direction"]
     margin = hypothesis["margin"]
-    planned = set(hypothesis["planned_units"])
+    ordered = hypothesis["planned_units"]
+    planned = set(ordered)
+    sequential = test == "sequential_win"
 
     sources = {"manifest": location}
     findings = []
@@ -180,12 +182,19 @@ def _audit_claim(
         name, digest = evidence_ref(claim.get("results"), f"{location}/results")
         data, sources["results"] = evidence.read(name, digest)
         pairs, absent_values = read_pairs(
-            data, method, baseline, direction, win_margin=margin if test == "paired_win" else None,
+            data, method, baseline, direction, win_margin=None if test == "paired_t" else margin,
         )
         missing = sorted(planned - pairs.keys())
         extra = sorted(pairs.keys() - planned)
         complete = {unit: value for unit, value in pairs.items() if value.difference is not None}
-        if missing or extra or absent_values:
+        if sequential and (list(pairs) != ordered[:len(pairs)] or absent_values):
+            findings.append(_finding(
+                "sequential_prefix_invalid",
+                "Sequential results must be a complete, correctly ordered prefix of the frozen run plan.",
+                f"{sources['results']['path']} and {location}/planned_units",
+                "Recover the original ordered run log with every observed pair before auditing.",
+            ))
+        elif not sequential and (missing or extra or absent_values):
             findings.append(_finding(
                 "run_inventory_mismatch",
                 "Observed units or complete pairs differ from the plan.",
@@ -194,13 +203,17 @@ def _audit_claim(
             ))
         sources["results"].update({
             "complete_pairs": [
-                {"unit": unit, "csv_line": pair.csv_line} for unit, pair in sorted(complete.items())
+                {"unit": unit, "csv_line": pair.csv_line}
+                for unit, pair in (complete.items() if sequential else sorted(complete.items()))
             ],
             "missing_units": missing,
             "unplanned_units": extra,
             "incomplete_units": sorted(absent_values),
         })
-        if test == "paired_win":
+        if sequential and not findings:
+            sources["results"]["pending_units"] = ordered[len(pairs):]
+            sources["results"]["missing_units"] = []
+        if test != "paired_t":
             for row in sources["results"]["complete_pairs"]:
                 row["exceeds_margin"] = complete[row["unit"]].exceeds_margin
     except EVIDENCE_ERRORS as error:
@@ -255,6 +268,9 @@ def _audit_claim(
             if test == "paired_t":
                 differences = [pair.difference for pair in complete.values()]
                 statistics = paired_t(differences, margin, alpha, family_size)
+            elif sequential:
+                outcomes = [pair.exceeds_margin for pair in complete.values()]
+                statistics = sequential_win(outcomes, hypothesis["min_win_probability"])
             else:
                 wins = sum(pair.exceeds_margin is True for pair in complete.values())
                 statistics = paired_win(wins, len(complete), hypothesis["min_win_probability"], alpha, family_size)
@@ -288,7 +304,8 @@ def audit(manifest: str | Path, *, require_lock: bool = False) -> dict:
     plan = build_plan(bundle)
     alpha = plan["alpha"]
     design = object_only(bundle.get("design", {}), "design")
-    lock, plan_findings = _check_plan_lock(bundle, evidence, plan, require_lock)
+    contains_sequential = any(claim["test"] == "sequential_win" for claim in plan["claims"].values())
+    lock, plan_findings = _check_plan_lock(bundle, evidence, plan, require_lock or contains_sequential)
     artifacts, bundle_findings = _check_artifacts(bundle, evidence)
     bundle_findings.extend(_check_design(design))
     bundle_findings.extend(plan_findings)
@@ -307,7 +324,14 @@ def audit(manifest: str | Path, *, require_lock: bool = False) -> dict:
         else:
             statistics["holm_p"] = adjusted_p
             status = "supported" if adjusted_p <= alpha else "insufficient"
-            if status == "insufficient":
+            pending = claim["sources"].get("results", {}).get("pending_units", [])
+            if status == "insufficient" and pending:
+                claim["findings"].append(_finding(
+                    "sequential_evidence_pending", "The monitored prefix has not crossed the family threshold.",
+                    claim["sources"]["results"]["path"],
+                    "Collect the next frozen run in order if the study is continuing.",
+                ))
+            elif status == "insufficient":
                 claim["findings"].append(_finding(
                     "threshold_not_met", "The adjusted test did not support the prespecified threshold.",
                     claim["sources"]["manifest"],
