@@ -6,6 +6,8 @@
 
 ResearchGuard checks whether original experiment records support a specific claim. Its Python engine recomputes paired tests and links each verdict to the frozen analysis plan, CSV rows, run inventory, and artifact hashes. The Agent Skill guides a coding agent through preparing and interpreting the evidence.
 
+![ResearchGuard sequential audit flowchart showing how a frozen experiment plan leads to an evidence check, another paired run, or a final verdict](docs/sequential-audit-flowchart.png)
+
 ## Quick start
 
 Install on Python 3.10 or later.
